@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KSU API Debug</title>
+<style>
+  body { font-family: monospace; background: #0d1117; color: #e6edf3; padding: 16px; font-size: 13px; }
+  h2 { color: #58a6ff; }
+  .section { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 12px; margin: 12px 0; }
+  .ok { color: #3fb950; }
+  .fail { color: #f85149; }
+  .warn { color: #d29922; }
+  pre { white-space: pre-wrap; word-break: break-all; }
+  button { padding: 8px 16px; margin: 4px; border: 1px solid #30363d; border-radius: 6px; background: #161b22; color: #e6edf3; cursor: pointer; }
+  button:active { background: #30363d; }
+</style>
+</head>
+<body>
+
+<h2>KSU WebUI API 诊断</h2>
+
+<div class="section" id="envCheck">
+  <b>环境检测</b>
+  <pre id="envResult">检测中...</pre>
+</div>
+
+<div class="section">
+  <b>API 探测</b>
+  <pre id="apiResult">点击按钮测试...</pre>
+</div>
+
+<div class="section">
+  <b>命令执行测试</b>
+  <pre id="execResult">点击按钮测试...</pre>
+</div>
+
+<div>
+  <button onclick="checkEnv()">1. 检查环境</button>
+  <button onclick="probeApi()">2. 探测 API</button>
+  <button onclick="testExec()">3. 测试执行</button>
+  <button onclick="testAll()">全部运行</button>
+</div>
+
+<script>
+function log(id, msg, cls) {
+  const el = document.getElementById(id);
+  const span = document.createElement('span');
+  span.className = cls || '';
+  span.textContent = msg + '\n';
+  el.appendChild(span);
+}
+
+function checkEnv() {
+  const el = document.getElementById('envResult');
+  el.innerHTML = '';
+
+  log('envResult', 'typeof ks = ' + typeof ks, typeof ks !== 'undefined' ? 'ok' : 'fail');
+
+  if (typeof ks !== 'undefined') {
+    log('envResult', 'ks keys: ' + Object.keys(ks).join(', '), 'ok');
+    log('envResult', 'ks type: ' + typeof ks);
+    log('envResult', 'ks.toString(): ' + ks.toString());
+
+    // 遍历所有属性
+    for (const key of Object.keys(ks)) {
+      log('envResult', '  ks.' + key + ' = ' + typeof ks[key]);
+    }
+
+    // 检查原型链
+    const proto = Object.getPrototypeOf(ks);
+    if (proto) {
+      const protoKeys = Object.getOwnPropertyNames(proto).filter(k => k !== 'constructor');
+      log('envResult', 'ks proto keys: ' + protoKeys.join(', '));
+    }
+  } else {
+    log('envResult', 'ks 对象不存在！不在 KSU WebUI 环境中', 'fail');
+    log('envResult', 'navigator.userAgent: ' + navigator.userAgent, 'warn');
+  }
+}
+
+function probeApi() {
+  const el = document.getElementById('apiResult');
+  el.innerHTML = '';
+
+  if (typeof ks === 'undefined') {
+    log('execResult', 'ks 不存在，跳过', 'fail');
+    return;
+  }
+
+  // 列出所有可能的方法
+  const methods = ['exec', 'toast', 'prefs', 'require', 'readFile', 'writeFile',
+                   'su', 'shell', 'run', 'command', 'call', 'invoke'];
+
+  for (const m of methods) {
+    if (typeof ks[m] === 'function') {
+      log('apiResult', '✅ ks.' + m + ' 存在 (function)', 'ok');
+      // 尝试打印函数源码
+      log('apiResult', '   源码: ' + ks[m].toString().substring(0, 200));
+    } else if (ks[m] !== undefined) {
+      log('apiResult', '⚠️ ks.' + m + ' 存在 (' + typeof ks[m] + ')', 'warn');
+    }
+  }
+
+  // 检查是否有嵌套对象
+  for (const key of Object.keys(ks)) {
+    if (typeof ks[key] === 'object' && ks[key] !== null) {
+      log('apiResult', '\nks.' + key + ' (对象):');
+      for (const sub of Object.keys(ks[key])) {
+        log('apiResult', '  ks.' + key + '.' + sub + ' = ' + typeof ks[key][sub]);
+      }
+    }
+  }
+}
+
+async function testExec() {
+  const el = document.getElementById('execResult');
+  el.innerHTML = '';
+
+  if (typeof ks === 'undefined') {
+    log('execResult', 'ks 不存在，无法测试', 'fail');
+    return;
+  }
+
+  // 测试1: ks.exec
+  if (typeof ks.exec === 'function') {
+    log('execResult', '--- 测试 ks.exec ---');
+    try {
+      log('execResult', '调用 ks.exec("echo HELLO") ...');
+      const result = ks.exec("echo HELLO");
+      log('execResult', '返回值类型: ' + typeof result);
+
+      if (result instanceof Promise) {
+        log('execResult', '返回的是 Promise，等待...');
+        const resolved = await result;
+        log('execResult', 'Promise 解析后: ' + JSON.stringify(resolved, null, 2), 'ok');
+        log('execResult', 'resolved 类型: ' + typeof resolved);
+        if (resolved && typeof resolved === 'object') {
+          log('execResult', 'resolved keys: ' + Object.keys(resolved).join(', '));
+          for (const [k, v] of Object.entries(resolved)) {
+            log('execResult', '  ' + k + ' = ' + JSON.stringify(v));
+          }
+        }
+      } else if (typeof result === 'string') {
+        log('execResult', '返回字符串: "' + result + '"', 'ok');
+      } else if (typeof result === 'object' && result !== null) {
+        log('execResult', '返回对象: ' + JSON.stringify(result, null, 2), 'ok');
+      } else {
+        log('execResult', '返回: ' + result + ' (' + typeof result + ')', 'warn');
+      }
+    } catch (e) {
+      log('execResult', 'ks.exec 抛出异常: ' + e.message, 'fail');
+      log('execResult', '异常堆栈: ' + e.stack, 'fail');
+    }
+
+    // 测试2: 带回调的形式
+    log('execResult', '\n--- 测试 ks.exec 带回调 ---');
+    try {
+      ks.exec("echo CALLBACK_TEST", function(code, stdout, stderr) {
+        log('execResult', '回调触发! code=' + code + ' stdout=' + stdout + ' stderr=' + stderr, 'ok');
+      });
+      log('execResult', '已注册回调，等待...');
+    } catch (e) {
+      log('execResult', '回调形式异常: ' + e.message, 'fail');
+    }
+
+    // 测试3: 尝试不同的命令格式
+    log('execResult', '\n--- 测试不同命令 ---');
+    const cmds = ["id", "whoami", "cat /proc/version | head -1"];
+    for (const cmd of cmds) {
+      try {
+        const r = await ks.exec(cmd);
+        log('execResult', 'ks.exec("' + cmd + '") = ' + JSON.stringify(r));
+      } catch (e) {
+        log('execResult', 'ks.exec("' + cmd + '") ERROR: ' + e.message, 'fail');
+      }
+    }
+  } else {
+    log('execResult', 'ks.exec 不存在', 'fail');
+  }
+
+  // 测试 toast
+  if (typeof ks.toast === 'function') {
+    log('execResult', '\n--- 测试 ks.toast ---');
+    try {
+      ks.toast("Debug toast test");
+      log('execResult', 'ks.toast 调用成功', 'ok');
+    } catch (e) {
+      log('execResult', 'ks.toast 异常: ' + e.message, 'fail');
+    }
+  }
+}
+
+async function testAll() {
+  checkEnv();
+  probeApi();
+  await testExec();
+}
+</script>
+</body>
+</html>

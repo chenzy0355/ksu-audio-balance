@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Audio Balance</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --card: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text2: #8b949e;
+    --accent: #58a6ff;
+    --accent2: #1f6feb;
+    --green: #3fb950;
+    --red: #f85149;
+    --orange: #d29922;
+    --radius: 12px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 16px;
+    padding-bottom: 32px;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+
+  .section-title {
+    font-size: 13px;
+    color: var(--text2);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 12px;
+  }
+
+  /* ── 当前状态 ── */
+  .status-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .status-row:last-child { border-bottom: none; }
+  .status-label { color: var(--text2); font-size: 14px; }
+  .status-value { font-size: 14px; font-weight: 500; }
+  .status-value.connected { color: var(--green); }
+  .status-value.disconnected { color: var(--text2); }
+
+  /* ── 平衡滑块 ── */
+  .balance-display {
+    text-align: center;
+    padding: 12px 0;
+  }
+  .balance-value {
+    font-size: 36px;
+    font-weight: 700;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  .balance-label {
+    font-size: 12px;
+    color: var(--text2);
+    margin-top: 4px;
+  }
+
+  .slider-container {
+    padding: 8px 4px;
+  }
+  .slider-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text2);
+    margin-bottom: 6px;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: linear-gradient(to right, var(--accent2), var(--green) 50%, var(--accent2));
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--text);
+    border: 2px solid var(--accent);
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+  }
+
+  .quick-btns {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .quick-btn {
+    flex: 1;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--text);
+    font-size: 13px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .quick-btn:active { background: var(--border); }
+  .quick-btn.active {
+    border-color: var(--accent);
+    background: rgba(88, 166, 255, 0.1);
+    color: var(--accent);
+  }
+
+  /* ── 设备列表 ── */
+  .device-item {
+    display: flex;
+    align-items: center;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 8px;
+    transition: border-color 0.15s;
+  }
+  .device-item.current { border-color: var(--green); }
+  .device-icon {
+    font-size: 24px;
+    margin-right: 12px;
+    width: 32px;
+    text-align: center;
+  }
+  .device-info { flex: 1; }
+  .device-name { font-size: 14px; font-weight: 500; }
+  .device-detail { font-size: 12px; color: var(--text2); margin-top: 2px; }
+  .device-balance {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--accent);
+    margin-right: 8px;
+  }
+  .device-delete {
+    width: 32px;
+    height: 32px;
+    border: none;
+    background: rgba(248, 81, 73, 0.1);
+    color: var(--red);
+    border-radius: 8px;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ── 添加设备 ── */
+  .add-form {
+    display: none;
+    padding: 12px;
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    margin-top: 8px;
+  }
+  .add-form.visible { display: block; }
+
+  .form-row {
+    display: flex;
+    align-items: center;
+    margin-bottom: 10px;
+    gap: 8px;
+  }
+  .form-row label {
+    width: 60px;
+    font-size: 13px;
+    color: var(--text2);
+    flex-shrink: 0;
+  }
+  .form-row input {
+    flex: 1;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    outline: none;
+  }
+  .form-row input:focus { border-color: var(--accent); }
+
+  .form-btns {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .form-btn {
+    flex: 1;
+    padding: 10px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .form-btn.save { background: var(--accent2); color: white; }
+  .form-btn.cancel { background: var(--border); color: var(--text); }
+
+  .add-btn {
+    width: 100%;
+    padding: 10px;
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--accent);
+    font-size: 14px;
+    cursor: pointer;
+    margin-top: 4px;
+  }
+  .add-btn:active { background: rgba(88, 166, 255, 0.05); }
+
+  /* ── 守护进程 ── */
+  .daemon-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+  }
+  .daemon-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .daemon-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text2);
+  }
+  .daemon-dot.running { background: var(--green); animation: pulse 2s infinite; }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+
+  .toggle-btn {
+    padding: 6px 16px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .toggle-btn.running {
+    border-color: var(--red);
+    color: var(--red);
+  }
+
+  /* ── 通用按钮 ── */
+  .primary-btn {
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 10px;
+    background: var(--accent2);
+    color: white;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+  }
+  .primary-btn:active { opacity: 0.8; }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 20px;
+    border-radius: 20px;
+    font-size: 13px;
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+    z-index: 999;
+  }
+  .toast.show { opacity: 1; }
+
+  /* ── 设备选择弹窗 ── */
+  .device-list-popup {
+    display: none;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: var(--card);
+    border-top: 1px solid var(--border);
+    border-radius: 16px 16px 0 0;
+    padding: 16px;
+    max-height: 60vh;
+    overflow-y: auto;
+    z-index: 100;
+  }
+  .device-list-popup.visible { display: block; }
+  .popup-title {
+    font-size: 15px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    text-align: center;
+  }
+  .popup-device {
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .popup-device:active { background: var(--border); }
+  .popup-device .mac { font-size: 12px; color: var(--text2); }
+  .popup-close {
+    width: 100%;
+    padding: 12px;
+    border: none;
+    border-radius: 8px;
+    background: var(--border);
+    color: var(--text);
+    font-size: 14px;
+    margin-top: 8px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<!-- 状态 -->
+<div class="section">
+  <div class="section-title">当前状态</div>
+  <div class="status-row">
+    <span class="status-label">蓝牙设备</span>
+    <span class="status-value" id="btDevice">检测中...</span>
+  </div>
+  <div class="status-row">
+    <span class="status-label">守护进程</span>
+    <div class="daemon-row">
+      <div class="daemon-status">
+        <div class="daemon-dot" id="daemonDot"></div>
+        <span class="status-value" id="daemonText">检测中...</span>
+      </div>
+      <button class="toggle-btn" id="daemonToggle" onclick="toggleDaemon()">启动</button>
+    </div>
+  </div>
+</div>
+
+<!-- 平衡调节 -->
+<div class="section">
+  <div class="section-title">左右音量平衡</div>
+  <div class="balance-display">
+    <div class="balance-value" id="balanceDisplay">0.00</div>
+    <div class="balance-label">-1.0 全左 ← → 全右 1.0</div>
+  </div>
+  <div class="slider-container">
+    <div class="slider-labels">
+      <span>◀ 左声道</span>
+      <span>右声道 ▶</span>
+    </div>
+    <input type="range" id="balanceSlider" min="-100" max="100" value="0"
+      oninput="onSliderChange(this.value)" onchange="onSliderCommit(this.value)">
+  </div>
+  <div class="quick-btns">
+    <div class="quick-btn" onclick="setQuick(0)">居中 0.0</div>
+    <div class="quick-btn" onclick="setQuick(-0.28)">左偏 -0.28</div>
+    <div class="quick-btn" onclick="setQuick(-0.15)">左偏 -0.15</div>
+    <div class="quick-btn" onclick="setQuick(0.15)">右偏 0.15</div>
+  </div>
+  <button class="primary-btn" onclick="applyCurrentDevice()">应用到当前设备</button>
+</div>
+
+<!-- 设备列表 -->
+<div class="section">
+  <div class="section-title">已配置设备</div>
+  <div id="deviceList">
+    <div style="text-align:center;color:var(--text2);padding:20px;">加载中...</div>
+  </div>
+  <div class="add-form" id="addForm">
+    <div class="form-row">
+      <label>设备</label>
+      <input type="text" id="addName" placeholder="点击选择已配对设备" readonly onclick="showDevicePicker()" style="cursor:pointer">
+    </div>
+    <div class="form-row">
+      <label>MAC</label>
+      <input type="text" id="addMac" placeholder="XX:XX:XX:XX:XX:XX" readonly>
+    </div>
+    <div class="form-row">
+      <label>耳机平衡</label>
+      <input type="number" id="addBalance" step="0.01" min="-1" max="1" value="0.0" placeholder="-1.0 ~ 1.0">
+    </div>
+    <div class="form-row">
+      <label>扬声器</label>
+      <input type="number" id="addSpeaker" step="0.01" min="-1" max="1" value="0.0" placeholder="-1.0 ~ 1.0">
+    </div>
+    <div class="form-btns">
+      <button class="form-btn cancel" onclick="hideAddForm()">取消</button>
+      <button class="form-btn save" onclick="saveDevice()">保存</button>
+    </div>
+  </div>
+  <button class="add-btn" id="addBtn" onclick="showAddForm()">+ 添加设备</button>
+</div>
+
+<!-- 默认配置 -->
+<div class="section">
+  <div class="section-title">默认设置</div>
+  <div class="form-row">
+    <label>无设备时</label>
+    <input type="number" id="defaultBalance" step="0.01" min="-1" max="1" value="0.0"
+      onchange="updateDefault()">
+  </div>
+  <div class="form-row">
+    <label>扬声器</label>
+    <input type="number" id="defaultSpeaker" step="0.01" min="-1" max="1" value="0.0"
+      onchange="updateDefault()">
+  </div>
+  <button class="primary-btn" onclick="applyDefault()">立即应用默认值</button>
+</div>
+
+<!-- 设备选择弹窗 -->
+<div class="device-list-popup" id="devicePicker">
+  <div class="popup-title">选择已配对的蓝牙设备</div>
+  <div id="pairedDevices">扫描中...</div>
+  <button class="popup-close" onclick="hideDevicePicker()">取消</button>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ── Shell 执行层 ──
+// KSU WebUI API: ksu.exec(cmd) 同步返回 stdout 字符串
+// ksu.exec(cmd, callbackName) 异步调用 callbackName(exitCode, stdout, stderr)
+
+function su(cmd) {
+  try {
+    if (typeof ksu !== 'undefined' && typeof ksu.exec === 'function') {
+      return (ksu.exec(cmd) || '').trim();
+    }
+  } catch (e) {
+    console.error('su error:', e, cmd);
+  }
+  return '';
+}
+
+function suAsync(cmd, callback) {
+  try {
+    if (typeof ksu !== 'undefined' && typeof ksu.exec === 'function') {
+      ksu.exec(cmd, callback);
+    }
+  } catch (e) {
+    console.error('suAsync error:', e);
+  }
+}
+
+function toast(msg) {
+  try { if (typeof ksu !== 'undefined' && ksu.toast) ksu.toast(msg); } catch(e) {}
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+// ── 配置读写 ──
+const CONF = '/data/adb/audio_balance.conf';
+
+function readConfig() {
+  const raw = su('cat ' + CONF + ' 2>/dev/null');
+  if (!raw) return { devices: [], defaults: { hp: 0, sp: 0 } };
+
+  const lines = raw.split('\n');
+  const devices = [];
+  let defaults = { hp: 0, sp: 0 };
+
+  for (const line of lines) {
+    if (!line || line.startsWith('#')) continue;
+    const parts = line.split('|');
+    if (parts[0] === 'DEFAULT') {
+      defaults = { hp: parseFloat(parts[1]) || 0, sp: parseFloat(parts[2]) || 0 };
+    } else if (parts.length >= 3) {
+      devices.push({
+        name: parts[0],
+        mac: parts[1],
+        balance: parseFloat(parts[2]) || 0,
+        speaker: parseFloat(parts[3]) || 0
+      });
+    }
+  }
+  return { devices, defaults };
+}
+
+function writeConfig(data) {
+  let lines = ['# Audio Balance Auto-Switch 配置文件'];
+  lines.push('POLL_INTERVAL=5');
+  lines.push('DEFAULT|' + data.defaults.hp + '|' + data.defaults.sp);
+  for (const d of data.devices) {
+    lines.push(d.name + '|' + d.mac + '|' + d.balance + '|' + d.speaker);
+  }
+  const content = lines.join('\n') + '\n';
+  // 写入临时文件再移动
+  su("cat > " + CONF + ".tmp << 'CONFIGEOF'\n" + content + "CONFIGEOF");
+  su("mv " + CONF + ".tmp " + CONF);
+  // 通知守护进程重载
+  const pid = su('cat /data/adb/audio_balance_daemon.pid 2>/dev/null');
+  if (pid) su('kill -USR1 ' + pid + ' 2>/dev/null');
+}
+
+// ── 状态刷新 ──
+function refreshStatus() {
+  try {
+    // 蓝牙设备
+    const btLine = su("dumpsys bluetooth_manager 2>/dev/null | grep 'Active:' | grep -v NULL | grep -v 'Active: 0' | head -1");
+    const btEl = document.getElementById('btDevice');
+    if (btLine) {
+      // 格式: "  Active: XX:XX:XX:XX:BC:B2: HUAWEI FreeClip 2"
+      const rest = btLine.replace(/.*Active:\s*/, '');
+      const name = rest.replace(/[0-9XA-Fa-f:]{11,17}\s*:?\s*/, '').trim();
+      btEl.textContent = name || '未知设备';
+      btEl.className = 'status-value connected';
+    } else {
+      btEl.textContent = '未连接';
+      btEl.className = 'status-value disconnected';
+    }
+
+    // 当前平衡
+    const mb = su('settings get system master_balance 2>/dev/null');
+    const val = parseFloat(mb) || 0;
+    document.getElementById('balanceDisplay').textContent = val.toFixed(2);
+    document.getElementById('balanceSlider').value = Math.round(val * 100);
+
+    // 守护进程
+    const daemonPid = su('cat /data/adb/audio_balance_daemon.pid 2>/dev/null');
+    const isRunning = daemonPid && (su('kill -0 ' + daemonPid + ' 2>/dev/null && echo 1 || echo 0')) === '1';
+    document.getElementById('daemonDot').className = 'daemon-dot' + (isRunning ? ' running' : '');
+    document.getElementById('daemonText').textContent = isRunning ? '运行中 (PID ' + daemonPid + ')' : '未运行';
+    const toggleBtn = document.getElementById('daemonToggle');
+    toggleBtn.textContent = isRunning ? '停止' : '启动';
+    toggleBtn.className = 'toggle-btn' + (isRunning ? ' running' : '');
+  } catch (e) {
+    console.error('refreshStatus error:', e);
+  }
+}
+
+// ── 设备列表 ──
+function refreshDeviceList() {
+  const config = readConfig();
+  const container = document.getElementById('deviceList');
+
+  if (config.devices.length === 0) {
+    container.innerHTML = '<div style="text-align:center;color:var(--text2);padding:12px;">暂无配置的设备</div>';
+    return;
+  }
+
+  // 获取当前设备用于高亮
+  const btLine = su("dumpsys bluetooth_manager 2>/dev/null | grep 'Active:' | grep -v NULL | grep -v 'Active: 0' | head -1");
+  const currentName = btLine ? btLine.replace(/.*Active:\s*/, '').replace(/[0-9XA-Fa-f:]{11,17}\s*:?\s*/, '').trim() : '';
+
+  let html = '';
+  for (const d of config.devices) {
+    const isCurrent = currentName && (d.name.includes(currentName) || currentName.includes(d.name));
+    html += `
+      <div class="device-item${isCurrent ? ' current' : ''}">
+        <div class="device-icon">${isCurrent ? '🎧' : '🔊'}</div>
+        <div class="device-info">
+          <div class="device-name">${escHtml(d.name)}</div>
+          <div class="device-detail">${escHtml(d.mac)}</div>
+        </div>
+        <div class="device-balance">${d.balance > 0 ? '+' : ''}${d.balance.toFixed(2)}</div>
+        <button class="device-delete" onclick="deleteDevice('${escJs(d.name)}')">✕</button>
+      </div>`;
+  }
+  container.innerHTML = html;
+
+  // 更新默认值
+  document.getElementById('defaultBalance').value = config.defaults.hp;
+  document.getElementById('defaultSpeaker').value = config.defaults.sp;
+}
+
+function escHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function escJs(s) { return s.replace(/'/g, "\\'").replace(/\\/g, '\\\\'); }
+
+// ── 滑块操作 ──
+function onSliderChange(val) {
+  const v = (parseInt(val) / 100).toFixed(2);
+  document.getElementById('balanceDisplay').textContent = v;
+}
+
+function onSliderCommit(val) {
+  const v = (parseInt(val) / 100).toFixed(2);
+  su('settings put system master_balance ' + v);
+  toast('已设置: ' + v);
+  refreshStatus();
+}
+
+function setQuick(val) {
+  document.getElementById('balanceSlider').value = Math.round(val * 100);
+  document.getElementById('balanceDisplay').textContent = val.toFixed(2);
+  onSliderCommit(Math.round(val * 100));
+}
+
+// ── 应用到当前设备 ──
+function applyCurrentDevice() {
+  const btLine = su("dumpsys bluetooth_manager 2>/dev/null | grep 'Active:' | grep -v NULL | grep -v 'Active: 0' | head -1");
+  if (!btLine) {
+    toast('没有连接蓝牙设备');
+    return;
+  }
+  const rest = btLine.replace(/.*Active:\s*/, '');
+  const btMac = rest.match(/[0-9XA-Fa-f:]{11,17}/) ? rest.match(/[0-9XA-Fa-f:]{11,17}/)[0].trim() : '';
+  const btName = rest.replace(/[0-9XA-Fa-f:]{11,17}\s*:?\s*/, '').trim();
+  const balance = document.getElementById('balanceSlider').value / 100;
+
+  const config = readConfig();
+  const existing = config.devices.findIndex(d => d.mac === btMac || d.name === btName);
+
+  if (existing >= 0) {
+    config.devices[existing].balance = balance;
+  } else {
+    config.devices.push({
+      name: btName,
+      mac: btMac,
+      balance: balance,
+      speaker: config.defaults.sp
+    });
+  }
+  writeConfig(config);
+  su('settings put system master_balance ' + balance);
+  toast('已保存到 ' + btName);
+  refreshDeviceList();
+  refreshStatus();
+}
+
+// ── 添加设备 ──
+function showAddForm() {
+  document.getElementById('addForm').classList.add('visible');
+  document.getElementById('addBtn').style.display = 'none';
+}
+function hideAddForm() {
+  document.getElementById('addForm').classList.remove('visible');
+  document.getElementById('addBtn').style.display = 'block';
+  document.getElementById('addName').value = '';
+  document.getElementById('addMac').value = '';
+  document.getElementById('addBalance').value = '0.0';
+  document.getElementById('addSpeaker').value = '0.0';
+}
+
+function saveDevice() {
+  const name = document.getElementById('addName').value.trim();
+  const mac = document.getElementById('addMac').value.trim();
+  const balance = parseFloat(document.getElementById('addBalance').value) || 0;
+  const speaker = parseFloat(document.getElementById('addSpeaker').value) || 0;
+
+  if (!name) { toast('请选择设备'); return; }
+  if (!mac) { toast('MAC 地址不能为空'); return; }
+
+  const config = readConfig();
+  const existing = config.devices.findIndex(d => d.mac === mac);
+  if (existing >= 0) {
+    config.devices[existing] = { name, mac, balance, speaker };
+  } else {
+    config.devices.push({ name, mac, balance, speaker });
+  }
+  writeConfig(config);
+  hideAddForm();
+  toast('已保存: ' + name);
+  refreshDeviceList();
+}
+
+function deleteDevice(name) {
+  const config = readConfig();
+  config.devices = config.devices.filter(d => d.name !== name);
+  writeConfig(config);
+  toast('已删除: ' + name);
+  refreshDeviceList();
+}
+
+// ── 默认设置 ──
+function updateDefault() {
+  const config = readConfig();
+  config.defaults.hp = parseFloat(document.getElementById('defaultBalance').value) || 0;
+  config.defaults.sp = parseFloat(document.getElementById('defaultSpeaker').value) || 0;
+  writeConfig(config);
+  toast('默认值已更新');
+}
+
+function applyDefault() {
+  const hp = document.getElementById('defaultBalance').value;
+  const sp = document.getElementById('defaultSpeaker').value;
+  su('settings put system master_balance ' + hp);
+  su('settings put system speaker_balance ' + sp);
+  toast('已应用默认值');
+  refreshStatus();
+}
+
+// ── 设备选择弹窗 ──
+function showDevicePicker() {
+  const popup = document.getElementById('devicePicker');
+  popup.classList.add('visible');
+  const container = document.getElementById('pairedDevices');
+  container.innerHTML = '扫描中...';
+
+  let html = '';
+  const seen = {};
+
+  // 1. 先获取当前活跃连接的设备
+  const activeLine = su("dumpsys bluetooth_manager 2>/dev/null | grep 'Active:' | grep -v NULL | grep -v 'Active: 0' | head -1");
+  if (activeLine) {
+    const rest = activeLine.replace(/.*Active:\s*/, '');
+    const macMatch = rest.match(/([0-9XA-Fa-f:]{11,17})/);
+    const nameMatch = rest.replace(/[0-9XA-Fa-f:]{11,17}\s*:?\s*/, '').trim();
+    if (macMatch && nameMatch) {
+      const mac = macMatch[1].trim();
+      const name = nameMatch;
+      seen[name] = true;
+      html += '<div class="popup-device" style="border-left:3px solid var(--green);padding-left:10px;" onclick="selectDevice(\'' + escJs(name) + '\', \'' + escJs(mac) + '\')"><div>' + escHtml(name) + ' <span style="color:var(--green);font-size:11px;">● 当前连接</span></div><div class="mac">' + escHtml(mac) + '</div></div>';
+    }
+  }
+
+  // 2. 再获取已配对设备
+  const raw = su("dumpsys bluetooth_manager 2>/dev/null | grep 'Bonded devices:' -A 20 | grep '=>' | head -10");
+  if (raw) {
+    const lines = raw.split('\n');
+    for (const line of lines) {
+      const macMatch = line.match(/([0-9XA-Fa-f:]{11,17})\s*\(/);
+      const nameMatch = line.match(/\]\s+(.+?)$/);
+      if (macMatch && nameMatch) {
+        const mac = macMatch[1].trim();
+        const name = nameMatch[1].trim();
+        if (!name || seen[name]) continue;
+        seen[name] = true;
+        html += '<div class="popup-device" onclick="selectDevice(\'' + escJs(name) + '\', \'' + escJs(mac) + '\')"><div>' + escHtml(name) + '</div><div class="mac">' + escHtml(mac) + '</div></div>';
+      }
+    }
+  }
+
+  container.innerHTML = html || '<div style="text-align:center;color:var(--text2);padding:12px;">未找到已配对设备</div>';
+}
+
+function hideDevicePicker() {
+  document.getElementById('devicePicker').classList.remove('visible');
+}
+
+function selectDevice(name, mac) {
+  document.getElementById('addName').value = name;
+  document.getElementById('addMac').value = mac;
+  hideDevicePicker();
+}
+
+// ── 守护进程控制 ──
+function toggleDaemon() {
+  const pid = su('cat /data/adb/audio_balance_daemon.pid 2>/dev/null');
+  const isRunning = pid && (su('kill -0 ' + pid + ' 2>/dev/null && echo 1 || echo 0')) === '1';
+
+  if (isRunning) {
+    su('kill ' + pid + ' 2>/dev/null; rm -f /data/adb/audio_balance_daemon.pid');
+    toast('守护进程已停止');
+  } else {
+    su('sh /data/adb/modules/ksu_audio_balance/system/bin/audio-balance-daemon &');
+    toast('守护进程已启动');
+  }
+  setTimeout(refreshStatus, 1000);
+}
+
+// ── 初始化 ──
+function init() {
+  refreshStatus();
+  refreshDeviceList();
+}
+
+init();
+</script>
+</body>
+</html>

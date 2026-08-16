@@ -1,0 +1,25 @@
+# Audio Balance Auto-Switch 配置文件
+# 放置路径: /data/adb/audio_balance.conf
+#
+# 格式: DEVICE_NAME|MAC_ADDRESS|HEADPHONE_BALANCE|SPEAKER_BALANCE
+#
+# 平衡值: -1.0(全左) ~ 1.0(全右), 0.0=居中
+# HEADPHONE_BALANCE: 连接该蓝牙设备时的 master_balance
+# SPEAKER_BALANCE:    连接该蓝牙设备时的 speaker_balance
+#
+# DEFAULT 行: 未匹配到任何设备时的默认值（必须存在）
+#
+# POLL_INTERVAL: 轮询间隔（秒），默认 5
+
+POLL_INTERVAL=5
+DEFAULT|0.0|0.0
+
+# ── 添加你的设备 ──
+# 格式: 设备名|MAC地址|耳机平衡值|扬声器平衡值
+#
+# 示例（偏左 28%）:
+# HUAWEI FreeClip 2|XX:XX:XX:XX:BC:B2|-0.28|0.11
+#
+# 示例（正常）:
+# JBL Tour Pro 3|XX:XX:XX:XX:92:1F|0.0|0.11
+# AirPods Pro|XX:XX:XX:XX:XX:XX|0.0|0.0

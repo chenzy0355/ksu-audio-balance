@@ -1,0 +1,194 @@
+#!/system/bin/sh
+# Audio Balance Auto-Switch — 后台守护进程 (省电优化版)
+# 策略: 轻量 audio 检测 → 仅在连接蓝牙时才查 device name
+
+CONF="/data/adb/audio_balance.conf"
+LOG="/data/adb/audio_balance.log"
+POLL_INTERVAL=15          # 默认轮询间隔（秒）
+LAST_DEVICE=""            # 上次匹配的设备标识
+LAST_BT_STATE=""          # 上次蓝牙连接状态 (connected/disconnected)
+CACHED_NAME=""            # 缓存的设备名
+RELOAD_FLAG=0
+
+# ─────────────────────────────────────────────
+# 工具函数
+# ─────────────────────────────────────────────
+
+log() {
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] [daemon] $*" >> "$LOG"
+  if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 500 ]; then
+    tail -300 "$LOG" > "${LOG}.tmp" && mv "${LOG}.tmp" "$LOG"
+  fi
+}
+
+on_reload() { RELOAD_FLAG=1; }
+on_term() {
+  log "收到终止信号，退出"
+  rm -f /data/adb/audio_balance_daemon.pid
+  exit 0
+}
+trap 'on_reload' USR1
+trap 'on_term' TERM INT
+
+# ─────────────────────────────────────────────
+# 快速检测: 是否有蓝牙音频设备 (0.03s)
+# ─────────────────────────────────────────────
+
+is_bt_connected() {
+  # dumpsys audio 极快，检查当前音频设备是否包含 bt_a2dp
+  dumpsys audio 2>/dev/null | grep -q "Devices:.*bt_a2dp" && echo "1"
+}
+
+# ─────────────────────────────────────────────
+# 完整检测: 获取蓝牙设备名+MAC (0.4s, 仅连接时调用)
+# ─────────────────────────────────────────────
+
+get_bt_device_info() {
+  local line
+  line=$(dumpsys bluetooth_manager 2>/dev/null | grep "Active:" | grep -v "NULL" | grep -v "Active: 0" | head -1)
+  if [ -n "$line" ]; then
+    local rest mac name
+    rest=$(echo "$line" | sed 's/^[^:]*Active: *//')
+    mac=$(echo "$rest" | cut -d: -f1-6 | tr -d ' ')
+    name=$(echo "$rest" | cut -d: -f7- | sed 's/^ *//')
+    [ -n "$mac" ] && [ -n "$name" ] && echo "${mac}|${name}"
+  fi
+}
+
+# ─────────────────────────────────────────────
+# 配置匹配
+# ─────────────────────────────────────────────
+
+match_device() {
+  local dev_name="$1"
+  local dev_mac="$2"
+  local line
+
+  if [ -n "$dev_mac" ]; then
+    line=$(grep -i "|${dev_mac}|" "$CONF" 2>/dev/null | head -1)
+  fi
+
+  if [ -z "$line" ] && [ -n "$dev_name" ]; then
+    line=$(grep -i "|${dev_name}|" "$CONF" 2>/dev/null | head -1)
+  fi
+
+  if [ -z "$line" ] && [ -n "$dev_name" ]; then
+    while IFS= read -r l; do
+      case "$l" in \#*|"") continue ;; esac
+      local cfg_name
+      cfg_name=$(echo "$l" | cut -d'|' -f1)
+      [ "$cfg_name" = "DEFAULT" ] && continue
+      case "$dev_name" in
+        *${cfg_name}*|${cfg_name}*) line="$l"; break ;;
+      esac
+    done < "$CONF"
+  fi
+
+  if [ -n "$line" ]; then
+    echo "$line" | cut -d'|' -f3-4
+  fi
+}
+
+get_default() {
+  local line
+  line=$(grep "^DEFAULT|" "$CONF" 2>/dev/null | head -1)
+  if [ -n "$line" ]; then
+    echo "$line" | cut -d'|' -f2-3
+  else
+    echo "0.0|0.0"
+  fi
+}
+
+# ─────────────────────────────────────────────
+# 应用平衡设置
+# ─────────────────────────────────────────────
+
+apply_balance() {
+  local headphone="$1"
+  local speaker="$2"
+  local device_id="$3"
+  local device_name="$4"
+
+  if [ "$device_id" = "$LAST_DEVICE" ]; then
+    return
+  fi
+
+  settings put system master_balance "$headphone"
+  [ -n "$speaker" ] && settings put system speaker_balance "$speaker"
+  LAST_DEVICE="$device_id"
+
+  if [ -n "$device_name" ]; then
+    log "切换: $device_name → master=$headphone speaker=$speaker"
+  else
+    log "切换: 默认 → master=$headphone speaker=$speaker"
+  fi
+}
+
+# ─────────────────────────────────────────────
+# 主循环
+# ─────────────────────────────────────────────
+
+echo $$ > /data/adb/audio_balance_daemon.pid
+log "守护进程启动 PID=$$ (省电模式, 默认间隔${POLL_INTERVAL}s)"
+
+while true; do
+  if [ "$RELOAD_FLAG" = "1" ]; then
+    RELOAD_FLAG=0
+    log "重新加载配置"
+    LAST_DEVICE=""
+    CACHED_NAME=""
+  fi
+
+  local_interval=$(grep "^POLL_INTERVAL=" "$CONF" 2>/dev/null | cut -d= -f2)
+  POLL_INTERVAL="${local_interval:-15}"
+
+  # 第一步: 快速检测蓝牙是否连接 (0.03s)
+  bt_state=$(is_bt_connected)
+
+  if [ -n "$bt_state" ]; then
+    # 蓝牙已连接
+    if [ "$LAST_BT_STATE" != "connected" ]; then
+      # 状态变化: 刚连上蓝牙，查一次设备名 (0.4s)
+      LAST_BT_STATE="connected"
+      bt=$(get_bt_device_info)
+      if [ -n "$bt" ]; then
+        CACHED_NAME=$(echo "$bt" | cut -d'|' -f2)
+        bt_mac=$(echo "$bt" | cut -d'|' -f1)
+        bt_name="$CACHED_NAME"
+      fi
+    else
+      # 蓝牙持续连接中，用缓存的设备名，不再查 bluetooth_manager
+      bt_name="$CACHED_NAME"
+      bt_mac=""
+    fi
+
+    if [ -n "$bt_name" ]; then
+      match=$(match_device "$bt_name" "$bt_mac")
+      if [ -n "$match" ]; then
+        hp=$(echo "$match" | cut -d'|' -f1)
+        sp=$(echo "$match" | cut -d'|' -f2)
+        apply_balance "$hp" "$sp" "$bt_mac" "$bt_name"
+      else
+        def=$(get_default)
+        hp=$(echo "$def" | cut -d'|' -f1)
+        sp=$(echo "$def" | cut -d'|' -f2)
+        apply_balance "$hp" "$sp" "DEFAULT_UNCONFIGURED" "默认(未配置:$bt_name)"
+      fi
+    fi
+  else
+    # 蓝牙未连接
+    if [ "$LAST_BT_STATE" = "connected" ]; then
+      # 刚断开，重置缓存
+      CACHED_NAME=""
+      LAST_DEVICE=""
+    fi
+    LAST_BT_STATE="disconnected"
+
+    def=$(get_default)
+    hp=$(echo "$def" | cut -d'|' -f1)
+    sp=$(echo "$def" | cut -d'|' -f2)
+    apply_balance "$hp" "$sp" "DEFAULT_NONE" ""
+  fi
+
+  sleep "$POLL_INTERVAL"
+done

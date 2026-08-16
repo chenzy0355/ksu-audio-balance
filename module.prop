@@ -1,0 +1,7 @@
+id=ksu_audio_balance
+name=Audio Balance Auto-Switch
+version=1.0
+versionCode=100
+author=Fold6 Project
+description=根据蓝牙设备自动切换左右音量平衡，支持 KSU WebUI 配置界面
+updateJson=
